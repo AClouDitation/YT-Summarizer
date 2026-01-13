@@ -1,5 +1,22 @@
 from langchain.tools import tool
 from langchain.chat_models import init_chat_model
+import os
+
+# Configure LangSmith tracing
+os.environ["LANGCHAIN_TRACING_V2"] = "false"
+os.environ["LANGCHAIN_PROJECT"] = "test-agent"
+
+from typing import Any, List
+from langchain_core.callbacks.base import BaseCallbackHandler
+
+class MyCallback(BaseCallbackHandler):
+    def on_llm_start(self, serialized: dict[str, Any], prompts: List[str], **kwargs: Any) -> None:
+        # This will print the exact prompt list sent to the LLM
+        print(f"LLM started with prompts: {prompts}")
+
+# When running your graph, pass the callback in the config
+# response = graph.invoke({"input": "some input"}, config={'callbacks': [MyCallback()]})
+
 
 
 model = init_chat_model(
@@ -63,16 +80,16 @@ from langchain.messages import SystemMessage
 def llm_call(state: dict):
     """LLM decides whether to call a tool or not"""
 
+    # Build the full prompt
+    prompt_messages = [
+        SystemMessage(
+            content="You are a helpful assistant tasked with performing arithmetic on a set of inputs."
+        )
+    ] + state["messages"]
+    
     return {
         "messages": [
-            model_with_tools.invoke(
-                [
-                    SystemMessage(
-                        content="You are a helpful assistant tasked with performing arithmetic on a set of inputs."
-                    )
-                ]
-                + state["messages"]
-            )
+            model_with_tools.invoke(prompt_messages)
         ],
         "llm_calls": state.get('llm_calls', 0) + 1
     }
@@ -135,8 +152,8 @@ def main():
 
     # Invoke
     from langchain.messages import HumanMessage
-    messages = [HumanMessage(content="Add 3 and 4.")]
-    messages = agent.invoke({"messages": messages})
+    messages = [HumanMessage(content="Compute 3 ^ 4.")]
+    messages = agent.invoke({"messages": messages}, config={'callbacks': [MyCallback()]})
     for m in messages["messages"]:
         m.pretty_print()
 
