@@ -1,5 +1,6 @@
 from langchain.tools import tool
 from langchain.chat_models import init_chat_model
+from datetime import datetime
 import os
 
 # Configure LangSmith tracing
@@ -8,6 +9,7 @@ os.environ["LANGCHAIN_PROJECT"] = "test-agent"
 
 from typing import Any, List
 from langchain_core.callbacks.base import BaseCallbackHandler
+from video_fetcher import yt_transcript_fetcher_tool
 
 class MyCallback(BaseCallbackHandler):
     def on_llm_start(self, serialized: dict[str, Any], prompts: List[str], **kwargs: Any) -> None:
@@ -18,50 +20,26 @@ class MyCallback(BaseCallbackHandler):
 # response = graph.invoke({"input": "some input"}, config={'callbacks': [MyCallback()]})
 
 
-
 model = init_chat_model(
     "gemini-3-flash-preview",
     model_provider="google_genai",
     temperature=0
 )
 
-
-# Define tools
 @tool
-def multiply(a: int, b: int) -> int:
-    """Multiply `a` and `b`.
+def save_md_to_file(content: str, date: datetime) -> None:
+    """Save content to a markdown file
 
     Args:
-        a: First int
-        b: Second int
+        content (str): The content to save.
+        date (datetime): The date used to name the file.
     """
-    return a * b
-
-
-@tool
-def add(a: int, b: int) -> int:
-    """Adds `a` and `b`.
-
-    Args:
-        a: First int
-        b: Second int
-    """
-    return a + b
-
-
-@tool
-def divide(a: int, b: int) -> float:
-    """Divide `a` and `b`.
-
-    Args:
-        a: First int
-        b: Second int
-    """
-    return a / b
-
+    os.makedirs("data/summary", exist_ok=True)
+    with open(f"data/summary/{date.strftime("%Y-%m-%d")}.md", "w", encoding="utf-8") as f:
+        f.write(content)
 
 # Augment the LLM with tools
-tools = [add, multiply, divide]
+tools = [yt_transcript_fetcher_tool.fetch_subscribed_videos, save_md_to_file]
 tools_by_name = {tool.name: tool for tool in tools}
 model_with_tools = model.bind_tools(tools)
 
@@ -83,10 +61,18 @@ def llm_call(state: dict):
     # Build the full prompt
     prompt_messages = [
         SystemMessage(
-            content="You are a helpful assistant tasked with performing arithmetic on a set of inputs."
+            content=f"""
+You are a helpful assistant tasked to write a daily summary of the user's YouTube subscriptions. 
+You should categorize the video based on their title and content and generate a clear, concise, and informative summary in MD format.
+The output should be well-structured and easy to read.
+The output should be written in Chinese.
+After the summary is generated, save it to a markdown file.
+
+Today's date is {datetime.now().strftime("%Y-%m-%d")}.
+"""
         )
     ] + state["messages"]
-    
+
     return {
         "messages": [
             model_with_tools.invoke(prompt_messages)
@@ -152,7 +138,7 @@ def main():
 
     # Invoke
     from langchain.messages import HumanMessage
-    messages = [HumanMessage(content="Compute 3 ^ 4.")]
+    messages = [HumanMessage(content="Summarize videos from my YouTube subscriptions uploaded today.")]
     messages = agent.invoke({"messages": messages}, config={'callbacks': [MyCallback()]})
     for m in messages["messages"]:
         m.pretty_print()
